@@ -4,6 +4,7 @@
       <h3>LINKS</h3>
       <NuxtLink to="/">Home</NuxtLink>
       <NuxtLink to="/text-summary">Text Summary</NuxtLink>
+      <NuxtLink to="/chat">Chat Here!</NuxtLink>
     </div>
     <form @submit.prevent="submit">
       <input label="Find Github username" type="text" v-model="name" />

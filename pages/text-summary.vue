@@ -3,6 +3,7 @@
     <h3>LINKS</h3>
     <NuxtLink to="/">Home</NuxtLink>
     <NuxtLink to="/text-summary">Text Summary</NuxtLink>
+    <NuxtLink to="/chat">Chat Here!</NuxtLink>
   </div>
   <div>
     <h2>Text Summariser</h2>
@@ -10,7 +11,7 @@
       <textarea placeholder="Paste the information here!" v-model="summary" />
       <div>{{ summary.length }}/500</div>
       <div>
-        <button :disabled="disabledSubmit()" type="submit">
+        <button :disabled="disabledSubmit" type="submit">
           {{ loading ? "Summarising..." : "Summarise" }}
         </button>
       </div>
