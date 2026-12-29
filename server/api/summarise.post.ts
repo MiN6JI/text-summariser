@@ -1,6 +1,6 @@
 export default defineEventHandler(async (event) => {
   const { text } = await readBody(event);
-  const { geminiApiKey } = useRuntimeConfig(event);
+  const { geminiApiKey, geminiModel } = useRuntimeConfig(event);
 
   const data = await $fetch<any>(
     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
       timeout: 60000,
       headers: { Authorization: `Bearer ${geminiApiKey}` },
       body: {
-        model: "gemini-3.6-flash",
+        model: geminiModel,
         messages: [
           {
             role: "system",

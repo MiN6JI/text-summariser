@@ -4,5 +4,6 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   runtimeConfig: {
     geminiApiKey: "",
+    geminiModel: "gemini-3.5-flash-lite",
   },
 });
