@@ -1,48 +1,55 @@
 export default defineEventHandler(async (event) => {
   const { messages } = await readBody(event);
-
-  const valid =
-    Array.isArray(messages) &&
-    messages.length > 0 &&
-    messages.length <= 9 &&
-    messages.every(
-      (m) =>
-        (m?.role === "user" || m?.role === "assistant") &&
-        typeof m.content === "string" &&
-        m.content.length <= 4000,
-    );
-
-  if (!valid) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Invalid messages",
-    });
-  }
-
   const { geminiApiKey, geminiModel } = useRuntimeConfig(event);
 
-  const data = await $fetch<any>(
-    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  const model = geminiModel;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
     {
       method: "POST",
-      timeout: 60000,
-      retry: 2,
-      retryDelay: 2000,
-      headers: { Authorization: `Bearer ${geminiApiKey}` },
-      body: {
-        model: geminiModel,
-        messages: [
-          {
-            role: "system",
-            content: "You are a helpful assistant.",
-          },
-          ...messages,
-        ],
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": geminiApiKey,
       },
+      body: JSON.stringify({
+        contents: messages.map((m: any) => ({
+          role: m.role,
+          parts: [{ text: m.text }],
+        })),
+      }),
     },
   );
 
-  return {
-    answer: data.choices[0].message.content,
-  };
+  if (!res.ok || !res.body) {
+    throw createError({
+      statusCode: res.status,
+      statusMessage: "Gemini request failed",
+    });
+  }
+
+  let buffer = "";
+  const extractText = new TransformStream<string, string>({
+    transform(chunk, controller) {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = JSON.parse(line.slice(5));
+        const parts = data.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+          if (part.text) controller.enqueue(part.text);
+        }
+      }
+    },
+  });
+
+  setHeader(event, "Content-Type", "text/plain; charset=utf-8");
+
+  return res.body
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(extractText)
+    .pipeThrough(new TextEncoderStream());
 });
