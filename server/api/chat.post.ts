@@ -1,74 +1,81 @@
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { loadDocs } from "../utils/companyDocs";
 import { SYSTEM_PROMPT } from "../utils/systemPrompt";
 
 export default defineEventHandler(async (event) => {
   const { messages } = await readBody(event);
   const { geminiApiKey, geminiModel } = useRuntimeConfig(event);
+  const employeeId = "E001"; // nantar login madhun
+  const docs = await loadDocs();
 
-  // Since we don't have authentication or login user with designated id so we are hardcodding it for now
-  const role = "employee";
-  const employeeId = "E001";
-  const docs = await loadDocs(role, employeeId);
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:streamGenerateContent?alt=sse`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": geminiApiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: `${SYSTEM_PROMPT}
-The user is employee ${employeeId} with the role "${role}".
-
-COMPANY DOCUMENTS:
-${docs}`,
-            },
-          ],
-        },
-        contents: messages.slice(-9).map((m: any) => ({
-          role: m.role === "model" ? "model" : "user",
-          parts: [{ text: String(m.text).slice(0, 4000) }],
-        })),
-      }),
-    },
+  const client = new Client({ name: "chat-app", version: "1.0.0" });
+  await client.connect(
+    new StdioClientTransport({
+      command: "npx",
+      args: ["tsx", "server/mcp-server/server.ts"],
+    }),
   );
 
-  if (!res.ok || !res.body) {
-    const details = await res.text();
-    console.error("Gemini error:", res.status, details);
-    throw createError({
-      statusCode: res.status,
-      statusMessage: "Gemini request failed",
-    });
-  }
+  try {
+    const { tools } = await client.listTools();
+    const contents: any[] = messages.slice(-9).map((m: any) => ({
+      role: m.role === "model" ? "model" : "user",
+      parts: [{ text: m.text }],
+    }));
 
-  let buffer = "";
-  const extractText = new TransformStream<string, string>({
-    transform(chunk, controller) {
-      buffer += chunk;
-      const lines = buffer.split("\n");
-      buffer = lines.pop()!;
+    // jast vela tool call hou naye mhanun limit 3
+    for (let i = 0; i < 3; i++) {
+      const data = await $fetch<any>(
+        `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`,
+        {
+          method: "POST",
+          headers: { "x-goog-api-key": geminiApiKey },
+          body: {
+            systemInstruction: {
+              parts: [
+                {
+                  text: `${SYSTEM_PROMPT}\nThe user is employee ${employeeId}. For leave balance, always use the tool.\n${docs}`,
+                },
+              ],
+            },
+            contents,
+            tools: [
+              {
+                functionDeclarations: tools.map((t) => ({
+                  name: t.name,
+                  description: t.description,
+                  parametersJsonSchema: t.inputSchema,
+                })),
+              },
+            ],
+          },
+        },
+      );
 
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const data = JSON.parse(line.slice(5));
-        const parts = data.candidates?.[0]?.content?.parts ?? [];
-        for (const part of parts) {
-          if (part.text) controller.enqueue(part.text);
-        }
+      const reply = data.candidates?.[0]?.content;
+      const parts = reply?.parts ?? [];
+      const calls = parts.filter((p: any) => p.functionCall);
+      if (!calls.length) return parts.map((p: any) => p.text ?? "").join("");
+
+      const responses = [];
+      for (const { functionCall: call } of calls) {
+        const result = await client.callTool({
+          name: call.name,
+          arguments: { employeeId }, // ID app tharavte, AI nahi
+        });
+        responses.push({
+          functionResponse: {
+            id: call.id,
+            name: call.name,
+            response: { result: result.content },
+          },
+        });
       }
-    },
-  });
-
-  setHeader(event, "Content-Type", "text/plain; charset=utf-8");
-
-  return res.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(extractText)
-    .pipeThrough(new TextEncoderStream());
+      contents.push(reply, { role: "user", parts: responses });
+    }
+    return "Sorry, I couldn't complete that.";
+  } finally {
+    await client.close();
+  }
 });
