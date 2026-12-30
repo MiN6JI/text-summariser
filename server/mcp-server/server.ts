@@ -4,7 +4,8 @@ import ExcelJS from "exceljs";
 import * as z from "zod/v4";
 
 // tumchya Excel file cha purna path
-const EXCEL_PATH = "C:/path/to/hr-leaves.xlsx";
+const EXCEL_PATH =
+  "C:/Users/kefit/Documents/Personal Projects/My Company/HR System/hr-leaves.xlsx";
 
 serveStdio(() => {
   const server = new McpServer({ name: "leave-server", version: "1.0.0" });
