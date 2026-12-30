@@ -5,5 +5,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     geminiApiKey: "",
     geminiModel: "gemini-3.5-flash-lite",
+    companyDataDir: "",
   },
 });

@@ -1,11 +1,17 @@
+import { loadDocs } from "../utils/companyDocs";
+import { SYSTEM_PROMPT } from "../utils/systemPrompt";
+
 export default defineEventHandler(async (event) => {
   const { messages } = await readBody(event);
   const { geminiApiKey, geminiModel } = useRuntimeConfig(event);
 
-  const model = geminiModel;
+  // Since we don't have authentication or login user with designated id so we are hardcodding it for now
+  const role = "employee";
+  const employeeId = "E001";
+  const docs = await loadDocs(role, employeeId);
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:streamGenerateContent?alt=sse`,
     {
       method: "POST",
       headers: {
@@ -13,15 +19,28 @@ export default defineEventHandler(async (event) => {
         "x-goog-api-key": geminiApiKey,
       },
       body: JSON.stringify({
-        contents: messages.map((m: any) => ({
-          role: m.role,
-          parts: [{ text: m.text }],
+        systemInstruction: {
+          parts: [
+            {
+              text: `${SYSTEM_PROMPT}
+The user is employee ${employeeId} with the role "${role}".
+
+COMPANY DOCUMENTS:
+${docs}`,
+            },
+          ],
+        },
+        contents: messages.slice(-9).map((m: any) => ({
+          role: m.role === "model" ? "model" : "user",
+          parts: [{ text: String(m.text).slice(0, 4000) }],
         })),
       }),
     },
   );
 
   if (!res.ok || !res.body) {
+    const details = await res.text();
+    console.error("Gemini error:", res.status, details);
     throw createError({
       statusCode: res.status,
       statusMessage: "Gemini request failed",
